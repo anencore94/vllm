@@ -4,6 +4,7 @@ import multiprocessing
 from collections.abc import Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from itertools import chain
+from time import monotonic
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
@@ -59,6 +60,9 @@ class StructuredOutputManager:
         # depend on per-request chat-template kwargs.
         self.reasoner_cls: type[ReasoningParser] | None = None
         self.vllm_config = vllm_config
+        self._trace_grammar = (
+            vllm_config.observability_config.otlp_traces_endpoint is not None
+        )
 
         # When in external_launcher mode, async grammar compilation causes deadlocks
         # due to external_launcher mode having a scheduler for each TP rank.
@@ -174,7 +178,10 @@ class StructuredOutputManager:
 
         grammar: Future[StructuredOutputGrammar] | StructuredOutputGrammar
         if self._use_async_grammar_compilation:
-            grammar = self.executor.submit(self._create_grammar, request, backend)
+            submitted = monotonic() if self._trace_grammar else None
+            grammar = self.executor.submit(
+                self._create_grammar, request, backend, submitted
+            )
         else:
             try:
                 grammar = self._create_grammar(request, backend)
@@ -183,10 +190,13 @@ class StructuredOutputManager:
                 grammar.set_exception(e)
         request.structured_output_request.grammar = grammar
 
-    @staticmethod
     def _create_grammar(
-        request: "Request", backend: StructuredOutputBackend
+        self,
+        request: "Request",
+        backend: StructuredOutputBackend,
+        submitted: float | None = None,
     ) -> StructuredOutputGrammar:
+        started = monotonic() if self._trace_grammar else None
         struct_request = request.structured_output_request
         assert struct_request is not None
         # Note that the request was validated in the engine core client,
@@ -200,9 +210,16 @@ class StructuredOutputManager:
                 if request.sampling_params is not None
                 else None
             )
-            return backend.compile_grammar(
+            grammar = backend.compile_grammar(
                 request_type, grammar_spec, stop_token_ids=stop_token_ids
             )
+            if started is not None and request.prefill_stats is not None:
+                queue_time = started - submitted if submitted is not None else None
+                request.prefill_stats.grammar_timing = (
+                    queue_time,
+                    monotonic() - started,
+                )
+            return grammar
         except Exception:
             logger.exception(
                 "Failed to compile grammar for request %s", request.request_id

@@ -37,6 +37,8 @@ class SpanAttributes:
     GEN_AI_LATENCY_TIME_IN_SCHEDULER = "gen_ai.latency.time_in_scheduler"
 
     # Latency breakdowns
+    GEN_AI_LATENCY_GRAMMAR_QUEUE = "gen_ai.latency.grammar_queue"
+    GEN_AI_LATENCY_GRAMMAR_COMPILE = "gen_ai.latency.grammar_compile"
     GEN_AI_LATENCY_TIME_IN_MODEL_FORWARD = "gen_ai.latency.time_in_model_forward"
     GEN_AI_LATENCY_TIME_IN_MODEL_EXECUTE = "gen_ai.latency.time_in_model_execute"
     GEN_AI_LATENCY_TIME_IN_MODEL_PREFILL = "gen_ai.latency.time_in_model_prefill"

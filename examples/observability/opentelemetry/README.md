@@ -54,6 +54,20 @@
 1. Clicking on a trace will show its spans and their tags. In this demo, each trace has 2 spans. One from the dummy client containing the prompt text and one from vLLM containing metadata about the request.
 ![Spans details](https://i.imgur.com/OPf6CBL.png)
 
+## Structured output grammar latency
+
+On the Python frontend, inspect the `llm_request` span for two optional
+attributes in seconds after a successful grammar build.
+
+- `gen_ai.latency.grammar_queue` measures executor submission to worker start.
+  Synchronous builds omit this attribute.
+- `gen_ai.latency.grammar_compile` measures worker or synchronous entry through
+  backend return, including cache lookups.
+
+These intervals can overlap scheduler waiting and are already part of time to
+first token. Do not add them to either duration. Neither attribute includes
+schema content or tool names.
+
 ## Exporter Protocol
 
 OpenTelemetry supports either `grpc` or `http/protobuf` as the transport protocol for trace data in the exporter.

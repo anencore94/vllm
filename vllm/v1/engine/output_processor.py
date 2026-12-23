@@ -1024,6 +1024,12 @@ class OutputProcessor:
             SpanAttributes.GEN_AI_REQUEST_ID: req_state.external_req_id,
         }
 
+        if metrics.grammar_timing is not None:
+            queue_time, compile_time = metrics.grammar_timing
+            if queue_time is not None:
+                attributes[SpanAttributes.GEN_AI_LATENCY_GRAMMAR_QUEUE] = queue_time
+            attributes[SpanAttributes.GEN_AI_LATENCY_GRAMMAR_COMPILE] = compile_time
+
         # Add optional request parameters
         if req_state.top_p:
             attributes[SpanAttributes.GEN_AI_REQUEST_TOP_P] = req_state.top_p

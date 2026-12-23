@@ -8,6 +8,7 @@ from opentelemetry.sdk.environment_variables import OTEL_EXPORTER_OTLP_TRACES_IN
 from vllm import LLM, SamplingParams
 from vllm.distributed import cleanup_dist_env_and_memory
 from vllm.platforms import current_platform
+from vllm.sampling_params import StructuredOutputsParams
 from vllm.tracing import SpanAttributes
 
 # Import shared fixtures from the tracing conftest
@@ -47,8 +48,14 @@ def test_traces(
             )
             # Tracing must not turn on console or Prometheus stat logging.
             assert (llm.llm_engine.logger_manager is None) == disable_log_stats
-            prompts = ["This is a short prompt"]
-            outputs = llm.generate(prompts, sampling_params=sampling_params)
+            prompts = ["This is a short prompt", "Pick a number"]
+            constrained = SamplingParams(
+                structured_outputs=StructuredOutputsParams(regex="[0-9]{4}"),
+                max_tokens=4,
+            )
+            outputs = llm.generate(
+                prompts, sampling_params=[sampling_params, constrained]
+            )
             print(f"test_traces outputs is : {outputs}")
 
             # Wait for the "llm_request" span to be exported.
@@ -60,17 +67,26 @@ def test_traces(
             while time.time() < deadline:
                 all_spans = trace_service.get_all_spans()
                 llm_request_spans = [s for s in all_spans if s["name"] == "llm_request"]
-                if llm_request_spans:
+                if len(llm_request_spans) == len(prompts):
                     break
                 time.sleep(0.5)
 
-            assert len(llm_request_spans) == 1, (
-                f"Expected exactly 1 'llm_request' span, but got "
+            assert len(llm_request_spans) == len(prompts), (
+                f"Expected one 'llm_request' span per prompt, but got "
                 f"{len(llm_request_spans)}. "
                 f"All span names: {[s['name'] for s in all_spans]}"
             )
 
-            attributes = llm_request_spans[0]["attributes"]
+            by_id = {
+                s["attributes"][SpanAttributes.GEN_AI_REQUEST_ID]: s["attributes"]
+                for s in llm_request_spans
+            }
+            grammar = by_id[outputs[1].request_id]
+            assert grammar[SpanAttributes.GEN_AI_LATENCY_GRAMMAR_QUEUE] >= 0
+            assert grammar[SpanAttributes.GEN_AI_LATENCY_GRAMMAR_COMPILE] > 0
+            attributes = by_id[outputs[0].request_id]
+            assert SpanAttributes.GEN_AI_LATENCY_GRAMMAR_QUEUE not in attributes
+            assert SpanAttributes.GEN_AI_LATENCY_GRAMMAR_COMPILE not in attributes
             # assert attributes.get(SpanAttributes.GEN_AI_RESPONSE_MODEL) == model
             assert (
                 attributes.get(SpanAttributes.GEN_AI_REQUEST_ID)

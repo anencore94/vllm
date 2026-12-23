@@ -13,6 +13,8 @@ from transformers import AutoTokenizer
 from vllm.config import (
     DeviceConfig,
     KVTransferConfig,
+    ObservabilityConfig,
+    ParallelConfig,
     SchedulerConfig,
     StructuredOutputsConfig,
     VllmConfig,
@@ -975,6 +977,39 @@ def test_xgrammar_compiles_choice_without_rewrite(tokenizer):
 
     assert accepts(choices[1])
     assert not accepts("maybe")
+
+
+@pytest.mark.parametrize(
+    "backend, tracing, times, expected",
+    [
+        ("uni", True, [1.0, 1.25, 2.0], (0.25, 0.75)),
+        ("external_launcher", True, [1.0, 1.5], (None, 0.5)),
+        ("uni", False, [], None),
+    ],
+)
+def test_grammar_trace_timing(
+    tokenizer, monkeypatch, backend, tracing, times, expected
+):
+    # The external launcher changes this variable during configuration.
+    monkeypatch.setenv("VLLM_ENABLE_V1_MULTIPROCESSING", "0")
+    config = VllmConfig(
+        model_config=ModelConfig(model=TOKENIZER),
+        device_config=DeviceConfig(device="cpu"),
+        parallel_config=ParallelConfig(distributed_executor_backend=backend),
+        observability_config=ObservabilityConfig(
+            otlp_traces_endpoint="localhost:4317" if tracing else None
+        ),
+    )
+    manager = StructuredOutputManager(config)
+    monkeypatch.setattr("vllm.v1.structured_output.monotonic", iter(times).__next__)
+    try:
+        request = _build_request(
+            manager, tokenizer, request_id="trace", backend="xgrammar"
+        )
+        stats = request.take_prefill_stats()
+        assert stats is not None and stats.grammar_timing == expected
+    finally:
+        manager.clear_backend()
 
 
 def test_clear_backend_waits_for_running_grammar_and_cancels_pending(

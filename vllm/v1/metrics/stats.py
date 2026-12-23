@@ -289,6 +289,7 @@ class RequestStateStats:
 
     # first token latency
     first_token_latency: float = 0.0
+    grammar_timing: tuple[float | None, float] | None = None
 
     # Track if this request is corrupted (NaNs in logits)
     is_corrupted: bool = False
@@ -339,6 +340,8 @@ class PrefillStats:
     num_local_cached_tokens: int = 0
     num_external_cached_tokens: int = 0
     num_cache_creation_tokens: int = 0
+    # Trace-only (executor wait or None for sync, build duration), in seconds.
+    grammar_timing: tuple[float | None, float] | None = None
 
     def set(
         self,
@@ -550,6 +553,7 @@ class IterationStats:
         if is_prefilling:
             if output.prefill_stats is not None:
                 self.prompt_token_stats.update_from_output(output.prefill_stats)
+                req_stats.grammar_timing = output.prefill_stats.grammar_timing
 
             first_token_latency = self._time_since(req_stats.arrival_time)
             self.time_to_first_tokens_iter.append(first_token_latency)
